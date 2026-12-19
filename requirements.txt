@@ -1,0 +1,14 @@
+
+streamlit
+groq
+python-dotenv
+pydantic
+sentence-transformers
+faiss-cpu
+pymupdf
+numpy
+pandas
+bcrypt
+sqlalchemy
+mlflow
+pytest

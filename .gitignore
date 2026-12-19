@@ -1,0 +1,9 @@
+
+.env
+.conda/
+__pycache__/
+*.pyc
+*.db
+mlruns/
+faiss_index/
+.DS_Store
