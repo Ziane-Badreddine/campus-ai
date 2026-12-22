@@ -1,0 +1,48 @@
+"""Authentication and role-based access control (RBAC) for Campus AI."""
+
+from security.authentication import authenticate, get_user_by_id, hash_password, verify_password
+from security.permissions import (
+    AuthorizationError,
+    extract_user_context,
+    require_authenticated,
+    require_book_room,
+    require_cancel_booking,
+    require_cancel_certificate,
+    require_delete_announcement,
+    require_edit_announcement,
+    require_moderate_announcement,
+    require_publish_announcement,
+    require_request_certificate,
+    require_review_booking,
+    require_role,
+    require_update_grade,
+    require_validate_certificate,
+    require_view_certificate,
+    require_view_module_grades,
+    require_view_student_grades,
+)
+
+__all__ = [
+    "AuthorizationError",
+    "authenticate",
+    "extract_user_context",
+    "get_user_by_id",
+    "hash_password",
+    "require_authenticated",
+    "require_book_room",
+    "require_cancel_booking",
+    "require_cancel_certificate",
+    "require_delete_announcement",
+    "require_edit_announcement",
+    "require_moderate_announcement",
+    "require_publish_announcement",
+    "require_request_certificate",
+    "require_review_booking",
+    "require_role",
+    "require_update_grade",
+    "require_validate_certificate",
+    "require_view_certificate",
+    "require_view_module_grades",
+    "require_view_student_grades",
+    "verify_password",
+]
