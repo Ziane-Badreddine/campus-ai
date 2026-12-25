@@ -18,7 +18,7 @@ from frontend.navigation import build_pages, render_sidebar  # noqa: E402
 
 
 def main() -> None:
-    st.set_page_config(page_title="Campus AI", page_icon="🎓", layout="wide")
+    st.set_page_config(page_title="Campus AI", page_icon=":material/school:", layout="wide")
     init_db()
 
     user = current_user()

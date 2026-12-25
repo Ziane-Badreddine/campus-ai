@@ -28,7 +28,7 @@ def logout() -> None:
 def render_login() -> None:
     _, center, _ = st.columns([1, 2, 1])
     with center:
-        st.title("🎓 Campus AI")
+        st.title(":material/school: Campus AI")
         st.caption("Université Horizon")
         with st.form("login"):
             email = st.text_input("Identifiant (email)")

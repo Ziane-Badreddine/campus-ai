@@ -17,10 +17,10 @@ ROLE_LABELS = {
 
 # (identifiant d'URL, titre, icône, fonction d'affichage, rôles autorisés)
 PAGES: list[tuple[str, str, str, Callable[[dict], None], frozenset[str]]] = [
-    ("chat", "Assistant", "💬", chat.render, frozenset(ROLE_LABELS)),
-    ("dashboard", "Tableau de bord", "📊", dashboard.render, frozenset(ROLE_LABELS)),
-    ("quiz", "Quiz", "📝", quiz.render, frozenset({"student", "teacher"})),
-    ("affiches", "Affiches", "🖼️", posters.render, frozenset({"teacher", "scolarite"})),
+    ("chat", "Assistant", ":material/chat:", chat.render, frozenset(ROLE_LABELS)),
+    ("dashboard", "Tableau de bord", ":material/dashboard:", dashboard.render, frozenset(ROLE_LABELS)),
+    ("quiz", "Quiz", ":material/quiz:", quiz.render, frozenset({"student", "teacher"})),
+    ("affiches", "Affiches", ":material/image:", posters.render, frozenset({"teacher", "scolarite"})),
 ]
 
 
@@ -40,4 +40,4 @@ def render_sidebar(user: dict) -> None:
     with st.sidebar:
         st.markdown(f"**{user['full_name']}**")
         st.caption(ROLE_LABELS[user["role"]])
-        st.button("Se déconnecter", on_click=logout, use_container_width=True)
+        st.button("Se déconnecter", icon=":material/logout:", on_click=logout, use_container_width=True)
