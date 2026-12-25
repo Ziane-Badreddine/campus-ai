@@ -46,6 +46,14 @@ def _tool_schema(
     properties: dict[str, Any],
     required: list[str] | None = None,
 ) -> dict[str, Any]:
+    required = required or []
+    # Les modèles envoient souvent null pour un paramètre optionnel : on l'autorise.
+    for key, spec in properties.items():
+        if key not in required:
+            spec["type"] = [spec["type"], "null"]
+            if "enum" in spec:
+                spec["enum"] = [*spec["enum"], None]
+
     return {
         "type": "function",
         "function": {
@@ -54,7 +62,7 @@ def _tool_schema(
             "parameters": {
                 "type": "object",
                 "properties": properties,
-                "required": required or [],
+                "required": required,
                 "additionalProperties": False,
             },
         },
@@ -551,6 +559,7 @@ class CampusAgent:
         *,
         conversation: ConversationManager | None = None,
         session: Session | None = None,
+        on_token: Callable[[str], None] | None = None,
     ) -> dict[str, Any]:
         """Process a user message and return ``{answer, sources, tool_calls, error}``."""
         ctx = extract_user_context(user)
@@ -574,7 +583,10 @@ class CampusAgent:
         try:
             final_text = ""
             for _ in range(self.max_iterations):
-                response = self.llm_client.chat(messages=messages, tools=tool_schemas)
+                if on_token:
+                    response = self.llm_client.chat_stream(messages, tool_schemas, on_token)
+                else:
+                    response = self.llm_client.chat(messages=messages, tools=tool_schemas)
                 if not response.tool_calls:
                     final_text = response.content
                     break
@@ -663,7 +675,10 @@ def run_agent(
     llm_client: LLMClient | None = None,
     rag_retrieve: Callable[..., list[dict]] | None = None,
     session: Session | None = None,
+    on_token: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Convenience one-shot helper for Streamlit integration."""
     agent = CampusAgent(llm_client=llm_client, rag_retrieve=rag_retrieve)
-    return agent.run(user, message, conversation=conversation, session=session)
+    return agent.run(
+        user, message, conversation=conversation, session=session, on_token=on_token
+    )

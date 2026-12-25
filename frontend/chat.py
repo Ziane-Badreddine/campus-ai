@@ -33,12 +33,23 @@ def render(user: dict) -> None:
     messages.append({"role": "user", "content": prompt})
 
     with st.chat_message("assistant"):
+        placeholder = st.empty()   # zone qu'on peut réécrire
+        received = []
+
+        def on_token(token: str) -> None:
+            received.append(token)
+            placeholder.markdown("".join(received) + "▌")
+
         with st.spinner("Recherche en cours..."):
-            result = run_agent(user, prompt, conversation=conversation)
+            result = run_agent(
+                user, prompt, conversation=conversation, on_token=on_token
+            )
+
         if result["error"]:
-            st.error(result["answer"])
+            placeholder.error(result["answer"])
             return
-        st.markdown(result["answer"])
+
+        placeholder.markdown(result["answer"])   # version finale, sans curseur
         show_sources(result["sources"])
 
     messages.append(
