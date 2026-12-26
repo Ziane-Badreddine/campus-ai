@@ -77,6 +77,19 @@ def _tool_schema(
     properties: dict[str, Any],
     required: list[str] | None = None,
 ) -> dict[str, Any]:
+    required_list = required or []
+    required_set = set(required_list)
+    normalized_props: dict[str, Any] = {}
+    for prop_name, prop_spec in properties.items():
+        spec = dict(prop_spec)
+        if prop_name not in required_set:
+            prop_type = spec.get("type")
+            if isinstance(prop_type, str):
+                spec["type"] = [prop_type, "null"]
+            if "enum" in spec and None not in spec["enum"]:
+                spec["enum"] = [*spec["enum"], None]
+        normalized_props[prop_name] = spec
+
     return {
         "type": "function",
         "function": {
@@ -84,8 +97,8 @@ def _tool_schema(
             "description": description,
             "parameters": {
                 "type": "object",
-                "properties": properties,
-                "required": required or [],
+                "properties": normalized_props,
+                "required": required_list,
                 "additionalProperties": False,
             },
         },
@@ -750,11 +763,11 @@ class CampusAgent:
 
 
 def _filter_cited_sources(answer_text: str, all_sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Return cited ``[n]`` sources when present; otherwise return all retrieved sources."""
+    """Return cited ``[n]`` / ``【n】`` sources when present; otherwise return all retrieved sources."""
     if not all_sources:
         return []
     cited: list[int] = []
-    for match in re.finditer(r"\[(\d+)\]", answer_text or ""):
+    for match in re.finditer(r"(?:\[|【)(\d+)(?:\]|】)", answer_text or ""):
         num = int(match.group(1))
         if 1 <= num <= len(all_sources) and num not in cited:
             cited.append(num)

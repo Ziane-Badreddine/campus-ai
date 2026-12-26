@@ -374,3 +374,31 @@ def test_system_prompt_enforces_scope_and_untrusted_tags(env):
     assert OUT_OF_SCOPE_MESSAGE in prompt
     assert "<donnees_non_fiables>" in prompt
     assert "confirmation explicite" in prompt
+
+
+def test_optional_tool_params_allow_null_for_groq():
+    from database.models import Role
+
+    agent = CampusAgent(llm_client=FakeToolLLM([]), rag_retrieve=lambda *_, **__: [])
+    schemas = {t["function"]["name"]: t["function"]["parameters"] for t in agent.tools_for_role(Role.STUDENT)}
+
+    # module_code et student_id sont optionnels : Groq envoie parfois null
+    grades_props = schemas["get_my_grades"]["properties"]
+    assert grades_props["module_code"]["type"] == ["string", "null"]
+    assert grades_props["student_id"]["type"] == ["integer", "null"]
+
+    # enum optionnel inclut aussi null
+    search_props = schemas["search_university_docs"]["properties"]
+    assert search_props["category"]["type"] == ["string", "null"]
+    assert None in search_props["category"]["enum"]
+    # champ requis reste non-nullable
+    assert search_props["query"]["type"] == "string"
+
+
+def test_filter_cited_sources_supports_fullwidth_brackets():
+    from core.agent import _filter_cited_sources
+
+    sources = [{"index": 1, "source": "a.md"}, {"index": 2, "source": "b.md"}]
+    filtered = _filter_cited_sources("D'après le règlement【1】.", sources)
+    assert len(filtered) == 1
+    assert filtered[0]["source"] == "a.md"
