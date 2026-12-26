@@ -22,6 +22,8 @@ from tools import (
     cancel_booking, 
     list_bookings,
     list_rooms,
+    review_booking,
+    update_certificate_status,
 )
 
 DOC_LABELS = {
@@ -247,6 +249,63 @@ def show_rooms(user: dict) -> None:
             cancel_booking(user, booking_id)
             st.rerun()
 
+def apply(action, *args) -> None:
+    """Exécute une action métier puis rafraîchit la page, ou affiche l'erreur."""
+    try:
+        action(*args)
+    except (ValueError, AuthorizationError) as error:
+        st.error(str(error))
+    else:
+        st.rerun()
+
+
+def show_certificate_reviews(user: dict) -> None:
+    requests = [
+        r for r in list_certificates(user)["requests"]
+        if r["status"] in ("en_attente", "validee")
+    ]
+    if not requests:
+        st.info("Aucune demande à traiter.")
+
+    for r in requests:
+        with st.container(border=True):
+            st.markdown(f"**N° {r['id']} · {DOC_LABELS[r['doc_type']]}**")
+            st.caption(
+                f"{r['student_name']} · {r['recipient']} · statut : {r['status']}"
+            )
+            if r["justification"]:
+                st.write(f"Justification : {r['justification']}")
+
+            next_status = "validee" if r["status"] == "en_attente" else "prete"
+            label = "Valider" if next_status == "validee" else "Marquer prête"
+
+            left, right = st.columns(2)
+            if left.button(label, key=f"ok_cert_{r['id']}", icon=":material/check:"):
+                apply(update_certificate_status, user, r["id"], next_status)
+            if right.button("Refuser", key=f"no_cert_{r['id']}", icon=":material/close:"):
+                apply(update_certificate_status, user, r["id"], "refusee")
+
+
+def show_booking_reviews(user: dict) -> None:
+    bookings = [
+        b for b in list_bookings(user)["bookings"] if b["status"] == "en_attente"
+    ]
+    if not bookings:
+        st.info("Aucune réservation en attente.")
+
+    for b in bookings:
+        with st.container(border=True):
+            st.markdown(f"**Salle {b['room_code']} · {b['purpose']}**")
+            st.caption(
+                f"{b['requester_name']} · {b['start_time'][:16].replace('T', ' ')} "
+                f"à {b['end_time'][11:16]} · {b['expected_participants']} participants"
+            )
+            left, right = st.columns(2)
+            if left.button("Confirmer", key=f"ok_book_{b['id']}", icon=":material/check:"):
+                apply(review_booking, user, b["id"], "confirmee")
+            if right.button("Refuser", key=f"no_book_{b['id']}", icon=":material/close:"):
+                apply(review_booking, user, b["id"], "refusee")
+
 def render(user: dict) -> None:
     st.title("Tableau de bord")
     if user["role"] == "teacher":
@@ -262,7 +321,14 @@ def render(user: dict) -> None:
         with rooms_tab:
             show_rooms(user)
         return
-
+    
+    if user["role"] == "scolarite":
+        certificates_tab, bookings_tab = st.tabs(["Attestations", "Réservations"])
+        with certificates_tab:
+            show_certificate_reviews(user)
+        with bookings_tab:
+            show_booking_reviews(user)
+        return
     if user["role"] != "student":
         st.info("Vue en cours de développement.")
         return

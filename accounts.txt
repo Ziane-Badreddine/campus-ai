@@ -1,2 +1,3 @@
 Students : amina.bennani@horizon.example      omar.fassi@horizon.example      mot de pass: student123
 Teacher : y.alaoui@horizon.example	mot de pass: teacher123
+Scolarite : scolarite@horizon.example / scolarite123
