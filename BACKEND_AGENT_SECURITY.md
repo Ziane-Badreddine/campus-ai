@@ -37,6 +37,11 @@ Utilisateur connecté (dict session sans password_hash)
 - L'identité de l'utilisateur (`user`) est **toujours injectée par le backend**, jamais choisie par le LLM.
 - Les schémas d'outils exposés au LLM sont **filtrés par rôle** (première barrière).
 - Chaque outil métier appelle **`security/permissions.py`** avant toute lecture ou écriture en base (seconde barrière — défense en profondeur). Un LLM compromis ou manipulé par injection de prompt ne peut donc pas lire les notes d'un autre étudiant ni réserver une salle pour un étudiant.
+- **Protection contre la prompt injection indirecte (*confused deputy*)** :
+  - Les sorties des outils contenant du texte externe ou saisi par d'autres utilisateurs (`search_university_docs`, `list_certificates`, `list_bookings`, `list_announcements`) sont nettoyées des balises `<contexte>` et `<donnees_non_fiables>`, marquées `"untrusted_data": true`, puis encapsulées dans `<donnees_non_fiables>...</donnees_non_fiables>`.
+  - Les **actions sensibles d'écriture** (`update_grade`, `update_certificate_status`, `review_booking`, `delete_announcement`, `moderate_announcement`) exigent une **confirmation humaine explicite** (`require_confirmation=True` par défaut). Sans callback `confirm_sensitive_action`, elles sont bloquées (`error_type: "confirmation_required"`) et retournées dans `pending_confirmations`.
+- **Masquage des erreurs internes** : les exceptions techniques sont journalisées côté serveur (`logger.exception`) et un message générique est renvoyé au LLM et à l'utilisateur.
+- **Périmètre strict (`agent-v1.1`)** : le prompt système demande à l'agent de refuser toute demande hors spécialité (ex. génération de code Python, exercices, culture générale), même formulée comme un jeu de rôle. *(Note : ce garde-fou de périmètre reste probabiliste tant qu'il repose sur le LLM seul.)*
 
 ---
 
@@ -135,9 +140,9 @@ Tous les outils acceptent `user` (issu de la session authentifiée) et un `sessi
 | Fichier | Rôle |
 | --- | --- |
 | `core/llm.py` | Interface `LLMClient` interchangeable + `GroqLLMClient` (initialisation paresseuse). Expose `generate(system, user) -> str` (compatible directement avec `rag/qa.py`) et `chat(messages, tools=...) -> LLMResponse` |
-| `core/prompts.py` | `build_system_prompt(user)` adapté au rôle connecté, avec règles anti-hallucination et anti-injection |
+| `core/prompts.py` | `build_system_prompt(user)` (`agent-v1.1`) adapté au rôle connecté, avec périmètre strict (refus hors sujet), règles anti-hallucination, balisage `<donnees_non_fiables>` et confirmation pour actions sensibles |
 | `core/conversation.py` | `ConversationManager` (historique borné par session) |
-| `core/agent.py` | `CampusAgent` et `run_agent(...)` : registre d'outils (RAG + 4 outils métier), boucle de tool calling bornée (`MAX_TOOL_ITERATIONS = 5`), nettoyage des balises `<contexte>`, filtrage des sources citées `[n]`, retour standardisé `{"answer", "sources", "tool_calls", "error"}` |
+| `core/agent.py` | `CampusAgent` et `run_agent(...)` : registre d'outils (RAG + 4 outils métier), boucle de tool calling bornée (`MAX_TOOL_ITERATIONS = 5`), encapsulation `<donnees_non_fiables>`, confirmation humaine (`SENSITIVE_WRITE_TOOLS` / `pending_confirmations`), masquage des exceptions internes, filtrage des sources citées `[n]`, retour standardisé `{"answer", "sources", "tool_calls", "pending_confirmations", "error"}` |
 
 ---
 
@@ -172,8 +177,10 @@ result = run_agent(user, prompt, conversation=conv)
 #      "answer": str,
 #      "sources": [{"index", "source", "section", "page", "score", "excerpt"}, ...],
 #      "tool_calls": [{"name", "arguments", "ok", "error_type"}, ...],
+#      "pending_confirmations": [{"tool_call_id", "name", "arguments"}, ...],
 #      "error": bool,
 #    }
+# Optionnel : confirm_sensitive_action=lambda tool_name, args: True/False
 ```
 
 ---
@@ -184,7 +191,7 @@ result = run_agent(user, prompt, conversation=conv)
 | --- | --- |
 | `tests/test_security.py` | Hash/vérification `bcrypt`, `authenticate()`, sessions invalides, tests RBAC positifs et négatifs sur les 4 domaines |
 | `tests/test_tools.py` | Idempotence du seed, pondération `INF601`, quotas/statuts `PRO-01`, capacité/horaires/conflits `PRO-02`, modération/filtrage `PRO-05`, refus inter-rôles |
-| `tests/test_agent.py` | Filtrage d'outils par rôle, intégration RAG avec `FakeToolLLM`, nettoyage `</contexte>`, sources `[n]`, blocage backend d'appels usurpés, limite d'itérations, mémoire conversationnelle |
+| `tests/test_agent.py` | Filtrage d'outils par rôle, intégration RAG avec `FakeToolLLM`, nettoyage `</contexte>` et `</donnees_non_fiables>`, sources `[n]`, blocage backend d'appels usurpés, protection contre l'injection indirecte (`certificate.justification`), confirmation humaine sur actions sensibles, masquage des exceptions internes, règle de périmètre hors sujet, limite d'itérations, mémoire conversationnelle |
 
 Tous les tests tournent sur SQLite en mémoire et un `FakeToolLLM` local (aucune clé Groq ni accès réseau requis).
 
@@ -219,5 +226,9 @@ Pour activer le vrai LLM Groq : copier `.env.example` vers `.env` et renseigner 
   `CampusAgent` reçoit une simple fonction `rag_retrieve` (par défaut `get_retriever().retrieve`), et `rag/qa.py` reçoit `core.llm.generate`. Les deux modules se testent indépendamment avec des doublures.
 - **Comment empêcher un étudiant de modifier un `student_id` via le chat ?**
   L'agent passe toujours `user` (authentifié) en premier argument, et `require_view_student_grades` rejette immédiatement toute requête où `role == student` et `target_id != user.id`.
+- **Que se passe-t-il si un utilisateur demande une tâche hors périmètre (ex. écrire du code Python) ?**
+  Le prompt système (`agent-v1.1`) impose de refuser toute demande hors Université Horizon, et le pipeline RAG refuse aussi via le seuil `RAG_MIN_SCORE=0.845` et son propre prompt strict.
+- **Comment protégez-vous la scolarité contre une prompt injection indirecte ?**
+  Les champs texte saisis par d'autres utilisateurs (`justification`, `body`, `purpose`, documents RAG) sont nettoyés et encapsulés dans `<donnees_non_fiables>...</donnees_non_fiables>`. De plus, toutes les actions critiques d'écriture (`update_grade`, `update_certificate_status`, `review_booking`, `delete_announcement`, `moderate_announcement`) sont bloquées sans confirmation humaine explicite (`pending_confirmations` / `confirm_sensitive_action`).
 - **Quelles règles réelles des procédures sont appliquées dans le code ?**
   Pondération spécifique `INF601` (50/20/30), quotas et blocage disciplinaire (`PRO-01`), créneaux 07h30–19h00 / max 4h / préavis 48h / capacité (`PRO-02`), modification des notes réservée à la scolarité (`PRO-03`), titre ≤ 100 caractères / durée ≤ 30 jours / validation des diffusions larges (`PRO-05`).
