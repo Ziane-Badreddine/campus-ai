@@ -40,4 +40,4 @@ def render_sidebar(user: dict) -> None:
     with st.sidebar:
         st.markdown(f"**{user['full_name']}**")
         st.caption(ROLE_LABELS[user["role"]])
-        st.button("Se déconnecter", icon=":material/logout:", on_click=logout, use_container_width=True)
+        st.button("Se déconnecter", icon=":material/logout:", on_click=logout, width="stretch")

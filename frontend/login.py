@@ -33,7 +33,7 @@ def render_login() -> None:
         with st.form("login"):
             email = st.text_input("Identifiant (email)")
             password = st.text_input("Mot de passe", type="password")
-            submitted = st.form_submit_button("Se connecter", use_container_width=True)
+            submitted = st.form_submit_button("Se connecter", width="stretch")
 
         if submitted:
             user = authenticate(email, password)
