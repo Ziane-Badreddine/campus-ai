@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from database.connection import SessionLocal
 from database.models import Module
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 from security.permissions import AuthorizationError
 from tools import (
@@ -18,6 +18,10 @@ from tools import (
     request_certificate,
     list_announcements,
     publish_announcement,
+    book_room, 
+    cancel_booking, 
+    list_bookings,
+    list_rooms,
 )
 
 DOC_LABELS = {
@@ -184,6 +188,65 @@ def show_publish_form(user: dict) -> None:
     else:
         st.success("Annonce publiée.")
 
+def show_rooms(user: dict) -> None:
+    st.subheader("Réserver une salle")
+    rooms = {r["code"]: r for r in list_rooms(user)["rooms"]}
+
+    with st.form("booking"):
+        code = st.selectbox(
+            "Salle",
+            list(rooms),
+            format_func=lambda c: f"{c} ({rooms[c]['capacity']} places)",
+        )
+        day = st.date_input("Date", date.today() + timedelta(days=3), min_value=date.today())
+        start = st.time_input("Début", time(10, 0))
+        end = st.time_input("Fin", time(12, 0))
+        participants = st.number_input("Participants", min_value=1, value=30)
+        purpose = st.text_input("Motif")
+        submitted = st.form_submit_button("Réserver", icon=":material/event_available:")
+
+    if submitted:
+        try:
+            result = book_room(
+                user,
+                code,
+                datetime.combine(day, start),
+                datetime.combine(day, end),
+                purpose,
+                participants,
+            )
+            st.success(f"Demande enregistrée (statut : {result['status']}).")
+            if "note" in result:
+                st.info(result["note"])
+        except (ValueError, AuthorizationError) as error:
+            st.error(str(error))
+
+    st.subheader("Mes réservations")
+    bookings = list_bookings(user, mine_only=True)["bookings"]
+    if not bookings:
+        st.info("Aucune réservation.")
+        return
+
+    rows = [
+        {
+            "N°": b["id"],
+            "Salle": b["room_code"],
+            "Début": b["start_time"][:16].replace("T", " "),
+            "Fin": b["end_time"][11:16],
+            "Motif": b["purpose"],
+            "Statut": b["status"],
+        }
+        for b in bookings
+    ]
+    st.dataframe(rows, hide_index=True, width="stretch")
+
+    active = [b["id"] for b in bookings if b["status"] in ("en_attente", "confirmee")]
+    if active:
+        booking_id = st.selectbox("Réservation à annuler", active)
+        if st.button("Annuler la réservation", icon=":material/event_busy:"):
+            cancel_booking(user, booking_id)
+            st.rerun()
+
 def render(user: dict) -> None:
     st.title("Tableau de bord")
     if user["role"] == "teacher":
@@ -197,7 +260,7 @@ def render(user: dict) -> None:
             st.divider()
             show_announcements(user)
         with rooms_tab:
-            st.info("Bientôt disponible")
+            show_rooms(user)
         return
 
     if user["role"] != "student":
