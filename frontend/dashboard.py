@@ -25,6 +25,7 @@ from tools import (
     review_booking,
     update_certificate_status,
     moderate_announcement,
+    update_grade,
 )
 
 DOC_LABELS = {
@@ -331,6 +332,39 @@ def show_moderation(user: dict) -> None:
                 if right.button("Masquer", key=f"hide_{a['id']}", icon=":material/visibility_off:"):
                     apply(moderate_announcement, user, a["id"], "masquee")
 
+def show_grade_entry(user: dict) -> None:
+    code = st.selectbox("Module", teacher_modules(user), key="entry_module")
+    grades = get_module_grades(user, code)["grades"]
+    if not grades:
+        st.info("Aucune note pour ce module.")
+        return
+
+    by_id = {g["student_id"]: g for g in grades}
+    student_id = st.selectbox(
+        "Étudiant",
+        list(by_id),
+        format_func=lambda i: f"{by_id[i]['student_code']} · {by_id[i]['student_name']}",
+        key="entry_student",
+    )
+    grade = by_id[student_id]
+
+    # Une clé par module et par étudiant : les champs se rechargent au changement
+    with st.form(f"grade_{code}_{student_id}"):
+        cc = st.number_input("CC", 0.0, 20.0, grade["cc_score"], step=0.25)
+        tp = st.number_input("TP", 0.0, 20.0, grade["tp_score"], step=0.25)
+        exam = st.number_input("Examen", 0.0, 20.0, grade["exam_score"], step=0.25)
+        submitted = st.form_submit_button("Enregistrer et publier", icon=":material/save:")
+
+    if submitted:
+        try:
+            result = update_grade(
+                user, student_id, code,
+                cc_score=cc, tp_score=tp, exam_score=exam, publish=True,
+            )
+            st.success(f"Note enregistrée. Note finale : {result['final_score']}")
+        except (ValueError, AuthorizationError) as error:
+            st.error(str(error))
+
 def render(user: dict) -> None:
     st.title("Tableau de bord")
     if user["role"] == "teacher":
@@ -348,8 +382,8 @@ def render(user: dict) -> None:
         return
     
     if user["role"] == "scolarite":
-        certificates_tab, bookings_tab, announcements_tab = st.tabs(
-            ["Attestations", "Réservations", "Annonces"]
+        certificates_tab, bookings_tab, announcements_tab, grades_tab = st.tabs(
+            ["Attestations", "Réservations", "Annonces", "Notes"]
         )
         with certificates_tab:
             show_certificate_reviews(user)
@@ -359,6 +393,8 @@ def render(user: dict) -> None:
             show_publish_form(user)
             st.divider()
             show_moderation(user)
+        with grades_tab:
+            show_grade_entry(user)
         return
     
     if user["role"] != "student":
