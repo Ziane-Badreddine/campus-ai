@@ -24,6 +24,7 @@ from tools import (
     list_rooms,
     review_booking,
     update_certificate_status,
+    moderate_announcement,
 )
 
 DOC_LABELS = {
@@ -114,8 +115,11 @@ def show_announcements(user: dict) -> None:
             )
 
 def teacher_modules(user: dict) -> list[str]:
+    """Modules de l'enseignant ; tous les modules pour la scolarité."""
+    query = select(Module.code)
+    if user["role"] == "teacher":
+        query = query.where(Module.teacher_id == user["id"])
     with SessionLocal() as db:
-        query = select(Module.code).where(Module.teacher_id == user["id"])
         return list(db.scalars(query))
 
 
@@ -306,6 +310,27 @@ def show_booking_reviews(user: dict) -> None:
             if right.button("Refuser", key=f"no_book_{b['id']}", icon=":material/close:"):
                 apply(review_booking, user, b["id"], "refusee")
 
+def show_moderation(user: dict) -> None:
+    announcements = list_announcements(user, include_non_published=True)["announcements"]
+    if not announcements:
+        st.info("Aucune annonce.")
+
+    for a in announcements:
+        with st.container(border=True):
+            st.markdown(f"**{a['title']}** · statut : `{a['status']}`")
+            st.write(a["body"])
+            st.caption(
+                f"{a['author_name']} · public : {a['audience_type']} "
+                f"{a['audience_value'] or ''}"
+            )
+            left, right = st.columns(2)
+            if a["status"] != "publiee":
+                if left.button("Publier", key=f"pub_{a['id']}", icon=":material/check:"):
+                    apply(moderate_announcement, user, a["id"], "publiee")
+            if a["status"] != "masquee":
+                if right.button("Masquer", key=f"hide_{a['id']}", icon=":material/visibility_off:"):
+                    apply(moderate_announcement, user, a["id"], "masquee")
+
 def render(user: dict) -> None:
     st.title("Tableau de bord")
     if user["role"] == "teacher":
@@ -323,12 +348,19 @@ def render(user: dict) -> None:
         return
     
     if user["role"] == "scolarite":
-        certificates_tab, bookings_tab = st.tabs(["Attestations", "Réservations"])
+        certificates_tab, bookings_tab, announcements_tab = st.tabs(
+            ["Attestations", "Réservations", "Annonces"]
+        )
         with certificates_tab:
             show_certificate_reviews(user)
         with bookings_tab:
             show_booking_reviews(user)
+        with announcements_tab:
+            show_publish_form(user)
+            st.divider()
+            show_moderation(user)
         return
+    
     if user["role"] != "student":
         st.info("Vue en cours de développement.")
         return
