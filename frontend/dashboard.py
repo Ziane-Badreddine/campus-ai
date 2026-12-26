@@ -10,6 +10,7 @@ from tools import (
     get_student_grades,
     list_certificates,
     request_certificate,
+    list_announcements,
 )
 
 DOC_LABELS = {
@@ -83,6 +84,22 @@ def show_certificates(user: dict) -> None:
             cancel_certificate(user, request_id)
             st.rerun()
 
+def show_announcements(user: dict) -> None:
+    announcements = list_announcements(user)["announcements"]
+    if not announcements:
+        st.info("Aucune annonce pour le moment.")
+        return
+
+    for a in announcements:
+        with st.container(border=True):
+            if a["is_urgent"]:
+                st.badge("Urgent", icon=":material/priority_high:", color="red")
+            st.subheader(a["title"])
+            st.write(a["body"])
+            st.caption(
+                f"{a['author_name']} · du {a['starts_at']} au {a['ends_at']}"
+            )
+
 def render(user: dict) -> None:
     st.title("Tableau de bord")
 
@@ -98,4 +115,4 @@ def render(user: dict) -> None:
     with certificates_tab:
         show_certificates(user)
     with announcements_tab:
-        st.info("Partie 3")
+        show_announcements(user)
