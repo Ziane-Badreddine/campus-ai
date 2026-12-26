@@ -3,14 +3,21 @@
 from __future__ import annotations
 
 import streamlit as st
+from sqlalchemy import select
+
+from database.connection import SessionLocal
+from database.models import Module
+from datetime import date, timedelta
 
 from security.permissions import AuthorizationError
 from tools import (
     cancel_certificate,
     get_student_grades,
+    get_module_grades,
     list_certificates,
     request_certificate,
     list_announcements,
+    publish_announcement,
 )
 
 DOC_LABELS = {
@@ -100,8 +107,98 @@ def show_announcements(user: dict) -> None:
                 f"{a['author_name']} · du {a['starts_at']} au {a['ends_at']}"
             )
 
+def teacher_modules(user: dict) -> list[str]:
+    with SessionLocal() as db:
+        query = select(Module.code).where(Module.teacher_id == user["id"])
+        return list(db.scalars(query))
+
+
+def show_module_grades(user: dict) -> None:
+    codes = teacher_modules(user)
+    if not codes:
+        st.info("Aucun module attribué.")
+        return
+
+    code = st.selectbox("Module", codes)
+    data = get_module_grades(user, code)
+
+    st.subheader(data["module_name"])
+    if data["module_average"] is not None:
+        st.metric("Moyenne du module", f"{data['module_average']:.2f} / 20")
+
+    rows = [
+        {
+            "Code étudiant": g["student_code"],
+            "Nom": g["student_name"],
+            "CC": g["cc_score"],
+            "TP": g["tp_score"],
+            "Examen": g["exam_score"],
+            "Note finale": g["final_score"],
+        }
+        for g in data["grades"]
+    ]
+    st.dataframe(rows, hide_index=True, width="stretch")
+
+def show_publish_form(user: dict) -> None:
+    st.subheader("Nouvelle annonce")
+
+    # Hors du formulaire : le champ suivant doit changer dès qu'on choisit le public
+    audience = st.selectbox("Public", ["module", "filiere", "tous"])
+
+    with st.form("announcement", clear_on_submit=True):
+        value = None
+        if audience == "module":
+            value = st.selectbox("Module", teacher_modules(user))
+        elif audience == "filiere":
+            value = st.text_input("Filière", "INFO")
+
+        title = st.text_input("Titre", max_chars=100)
+        body = st.text_area("Message")
+        ends_at = st.date_input(
+            "Visible jusqu'au",
+            date.today() + timedelta(days=7),
+            min_value=date.today(),
+        )
+        is_urgent = st.checkbox("Urgent")
+        submitted = st.form_submit_button("Publier", icon=":material/campaign:")
+
+    if not submitted:
+        return
+
+    try:
+        result = publish_announcement(
+            user,
+            title,
+            body,
+            audience,
+            audience_value=value,
+            ends_at=ends_at,
+            is_urgent=is_urgent,
+        )
+    except (ValueError, AuthorizationError) as error:
+        st.error(str(error))
+        return
+
+    if result["status"] == "en_attente":
+        st.warning("Annonce envoyée à la scolarité pour validation.")
+    else:
+        st.success("Annonce publiée.")
+
 def render(user: dict) -> None:
     st.title("Tableau de bord")
+    if user["role"] == "teacher":
+        grades_tab, announcements_tab, rooms_tab = st.tabs(
+            ["Notes de mes modules", "Annonces", "Salles"]
+        )
+        with grades_tab:
+            show_module_grades(user)
+        with announcements_tab:
+            show_publish_form(user)
+            st.divider()
+            show_announcements(user)
+        with rooms_tab:
+            st.info("Bientôt disponible")
+        return
 
     if user["role"] != "student":
         st.info("Vue en cours de développement.")
