@@ -140,6 +140,52 @@ class GroqLLMClient:
             completion_tokens=getattr(usage, "completion_tokens", 0) or 0,
         )
 
+    def chat_stream(self, messages, tools=None, on_token=None) -> LLMResponse:
+        """Comme chat(), mais transmet le texte à on_token au fur et à mesure."""
+        kwargs: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": self.temperature,
+            "max_tokens": self.max_tokens,
+            "stream": True,
+        }
+        if tools:
+            kwargs["tools"] = tools
+            kwargs["tool_choice"] = "auto"
+
+        content = ""
+        calls: dict[int, dict[str, str]] = {}
+
+        for chunk in self.client.chat.completions.create(**kwargs):
+            if not chunk.choices:
+                continue
+            delta = chunk.choices[0].delta
+
+            # Texte : on l'affiche immédiatement
+            if delta.content:
+                content += delta.content
+                if on_token:
+                    on_token(delta.content)
+
+            # Appel d'outil : arrive en morceaux, on les recolle
+            for part in delta.tool_calls or []:
+                call = calls.setdefault(part.index, {"id": "", "name": "", "arguments": ""})
+                call["id"] = part.id or call["id"]
+                if part.function:
+                    call["name"] = part.function.name or call["name"]
+                    call["arguments"] += part.function.arguments or ""
+
+        tool_calls = []
+        for call in calls.values():
+            args, raw_args = _parse_tool_arguments(call["arguments"])
+            tool_calls.append(ToolCall(call["id"], call["name"], args, raw_args))
+
+        return LLMResponse(
+            content=content.strip(),
+            tool_calls=tool_calls,
+            model=self.model,
+            provider=self.provider_name,
+        )
 
 @lru_cache(maxsize=1)
 def get_llm_client() -> LLMClient:

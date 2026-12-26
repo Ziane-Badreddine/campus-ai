@@ -665,6 +665,7 @@ class CampusAgent:
         *,
         conversation: ConversationManager | None = None,
         session: Session | None = None,
+        on_token: Callable[[str], None] | None = None,
     ) -> dict[str, Any]:
         """Process a user message and return ``{answer, sources, tool_calls, pending_confirmations, error}``."""
         ctx = extract_user_context(user)
@@ -690,7 +691,10 @@ class CampusAgent:
         try:
             final_text = ""
             for _ in range(self.max_iterations):
-                response = self.llm_client.chat(messages=messages, tools=tool_schemas)
+                if on_token:
+                    response = self.llm_client.chat_stream(messages, tool_schemas, on_token)
+                else:
+                    response = self.llm_client.chat(messages=messages, tools=tool_schemas)
                 if not response.tool_calls:
                     final_text = response.content
                     break
@@ -786,6 +790,7 @@ def run_agent(
     require_confirmation: bool = True,
     confirm_sensitive_action: ConfirmCallback | None = None,
     session: Session | None = None,
+    on_token: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Convenience one-shot helper for Streamlit integration."""
     agent = CampusAgent(
