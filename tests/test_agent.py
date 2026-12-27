@@ -369,8 +369,9 @@ def test_system_prompt_enforces_scope_and_untrusted_tags(env):
     from core.prompts import AGENT_PROMPT_VERSION, OUT_OF_SCOPE_MESSAGE, build_system_prompt
 
     prompt = build_system_prompt(env["amina"])
-    assert AGENT_PROMPT_VERSION == "agent-v1.1"
+    assert AGENT_PROMPT_VERSION == "agent-v1.2"
     assert "code Python" in prompt
+    assert "get_my_modules" in prompt
     assert OUT_OF_SCOPE_MESSAGE in prompt
     assert "<donnees_non_fiables>" in prompt
     assert "confirmation explicite" in prompt
@@ -402,3 +403,84 @@ def test_filter_cited_sources_supports_fullwidth_brackets():
     filtered = _filter_cited_sources("D'après le règlement【1】.", sources)
     assert len(filtered) == 1
     assert filtered[0]["source"] == "a.md"
+
+
+def test_filter_cited_sources_hides_sources_on_refusal():
+    from core.agent import _filter_cited_sources
+
+    sources = [{"index": 1, "source": "a.md"}, {"index": 2, "source": "b.md"}]
+    assert (
+        _filter_cited_sources(
+            "Je ne sais pas : cette information ne figure pas dans les documents de l'université.",
+            sources,
+        )
+        == []
+    )
+    assert _filter_cited_sources("« Je ne sais pas »", sources) == []
+
+
+def test_format_rag_source_strips_markdown_headings():
+    from core.agent import _format_rag_source
+
+    formatted = _format_rag_source(
+        1,
+        {
+            "text": "# Procédure\n\n## Périodes\n- Du 1er au 18 septembre.",
+            "source": "procedures/procedure_inscription_reinscription.md",
+            "section": "Périodes",
+            "page": None,
+            "score": 0.87,
+        },
+    )
+    assert formatted["excerpt"] == "Procédure Périodes - Du 1er au 18 septembre."
+
+
+def test_agent_executes_get_my_modules_tool(env):
+    llm = FakeToolLLM(
+        [
+            LLMResponse(
+                tool_calls=[
+                    ToolCall(id="c1", name="get_my_modules", arguments={}, raw_arguments="{}")
+                ]
+            ),
+            LLMResponse(content="Voici vos 4 modules inscrits."),
+        ]
+    )
+    agent = CampusAgent(llm_client=llm, rag_retrieve=lambda *_, **__: [])
+    result = agent.run(env["amina"], "donner mes modules", session=env["session"])
+    assert result["error"] is False
+    assert result["tool_calls"][0]["name"] == "get_my_modules"
+    assert result["tool_calls"][0]["ok"] is True
+    tool_payload = json.loads(next(m for m in llm.calls[1]["messages"] if m["role"] == "tool")["content"])
+    assert tool_payload["data"]["scope"] == "enrolled"
+    assert tool_payload["data"]["count"] == 4
+
+
+def test_run_agent_forwards_on_token(env):
+    from core.agent import run_agent
+
+    received: list[str] = []
+
+    class StreamingFakeLLM:
+        def generate(self, system: str, user: str) -> str:
+            return "Bonjour !"
+
+        def chat(self, messages, tools=None, tool_choice="auto") -> LLMResponse:
+            return LLMResponse(content="non-stream")
+
+        def chat_stream(self, messages, tools=None, on_token=None) -> LLMResponse:
+            if on_token:
+                on_token("Bon")
+                on_token("jour")
+            return LLMResponse(content="Bonjour")
+
+    result = run_agent(
+        env["amina"],
+        "Salut",
+        llm_client=StreamingFakeLLM(),
+        rag_retrieve=lambda *_, **__: [],
+        session=env["session"],
+        on_token=received.append,
+    )
+    assert result["answer"] == "Bonjour"
+    assert received == ["Bon", "jour"]
