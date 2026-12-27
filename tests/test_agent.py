@@ -402,3 +402,33 @@ def test_filter_cited_sources_supports_fullwidth_brackets():
     filtered = _filter_cited_sources("D'après le règlement【1】.", sources)
     assert len(filtered) == 1
     assert filtered[0]["source"] == "a.md"
+
+
+def test_filter_cited_sources_hides_sources_on_refusal():
+    from core.agent import _filter_cited_sources
+
+    sources = [{"index": 1, "source": "a.md"}, {"index": 2, "source": "b.md"}]
+    assert (
+        _filter_cited_sources(
+            "Je ne sais pas : cette information ne figure pas dans les documents de l'université.",
+            sources,
+        )
+        == []
+    )
+    assert _filter_cited_sources("« Je ne sais pas »", sources) == []
+
+
+def test_format_rag_source_strips_markdown_headings():
+    from core.agent import _format_rag_source
+
+    formatted = _format_rag_source(
+        1,
+        {
+            "text": "# Procédure\n\n## Périodes\n- Du 1er au 18 septembre.",
+            "source": "procedures/procedure_inscription_reinscription.md",
+            "section": "Périodes",
+            "page": None,
+            "score": 0.87,
+        },
+    )
+    assert formatted["excerpt"] == "Procédure Périodes - Du 1er au 18 septembre."

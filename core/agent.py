@@ -139,7 +139,8 @@ def _serialize_tool_message(output: dict[str, Any]) -> str:
 
 
 def _format_rag_source(index: int, passage: dict[str, Any]) -> dict[str, Any]:
-    excerpt = " ".join(str(passage.get("text", "")).split())
+    raw_text = re.sub(r"(?m)^\s*#{1,6}\s+", "", str(passage.get("text", "")))
+    excerpt = " ".join(raw_text.split())
     if len(excerpt) > 220:
         excerpt = excerpt[:219].rstrip() + "…"
     return {
@@ -767,8 +768,12 @@ class CampusAgent:
 
 
 def _filter_cited_sources(answer_text: str, all_sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Return cited ``[n]`` / ``【n】`` sources when present; otherwise return all retrieved sources."""
+    """Return cited ``[n]`` / ``【n】`` sources when present; return ``[]`` on refusal; otherwise all sources."""
     if not all_sources:
+        return []
+    from rag.qa import is_refusal
+
+    if is_refusal(answer_text or ""):
         return []
     cited: list[int] = []
     for match in re.finditer(r"(?:\[|【)(\d+)(?:\]|】)", answer_text or ""):
