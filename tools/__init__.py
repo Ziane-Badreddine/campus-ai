@@ -14,6 +14,7 @@ from tools.certificates import (
     update_certificate_status,
 )
 from tools.grades import get_module_grades, get_student_grades, update_grade
+from tools.modules import get_my_modules
 from tools.rooms import (
     book_room,
     cancel_booking,
@@ -30,6 +31,7 @@ __all__ = [
     "check_room_availability",
     "delete_announcement",
     "get_module_grades",
+    "get_my_modules",
     "get_student_grades",
     "list_announcements",
     "list_bookings",
