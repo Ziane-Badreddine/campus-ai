@@ -31,6 +31,8 @@ RAG_TOP_K = int(os.getenv("RAG_TOP_K", "5"))
 
 # Tracking
 MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "http://127.0.0.1:5000")
+MLFLOW_EXPERIMENT_NAME = os.getenv("MLFLOW_EXPERIMENT_NAME", "campus-ai")
+MLFLOW_ENABLED = os.getenv("MLFLOW_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
 
 # Academic defaults
 CURRENT_ACADEMIC_YEAR = "2026-2027"

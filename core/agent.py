@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -14,8 +15,9 @@ from sqlalchemy.orm import Session
 import config
 from core.conversation import ConversationManager
 from core.llm import LLMClient, get_llm_client
-from core.prompts import build_system_prompt
+from core.prompts import AGENT_PROMPT_VERSION, build_system_prompt
 from database.models import Role, User
+from evaluation.tracking import log_agent_run
 from security.permissions import AuthorizationError, extract_user_context
 from tools import (
     book_room,
@@ -720,6 +722,13 @@ class CampusAgent:
         collected_sources: list[dict[str, Any]] = []
         tool_trace: list[dict[str, Any]] = []
         pending_confirmations: list[dict[str, Any]] = []
+        started = time.perf_counter()
+        llm_calls = 0
+        prompt_tokens = 0
+        completion_tokens = 0
+        model_name = ""
+        provider_name = ""
+        had_error = False
 
         try:
             final_text = ""
@@ -728,6 +737,11 @@ class CampusAgent:
                     response = self.llm_client.chat_stream(messages, tool_schemas, on_token)
                 else:
                     response = self.llm_client.chat(messages=messages, tools=tool_schemas)
+                llm_calls += 1
+                prompt_tokens += getattr(response, "prompt_tokens", 0) or 0
+                completion_tokens += getattr(response, "completion_tokens", 0) or 0
+                model_name = getattr(response, "model", "") or model_name
+                provider_name = getattr(response, "provider", "") or provider_name
                 if not response.tool_calls:
                     final_text = response.content
                     break
@@ -778,7 +792,24 @@ class CampusAgent:
                     "Pouvez-vous reformuler votre demande ?"
                 )
         except Exception:
+            had_error = True
             logger.exception("Error while calling LLM or orchestrating agent")
+            log_agent_run(
+                prompt_version=AGENT_PROMPT_VERSION,
+                user_role=ctx.role.value,
+                provider=provider_name,
+                model=model_name,
+                temperature=config.LLM_TEMPERATURE,
+                require_confirmation=self.require_confirmation,
+                latency_ms=(time.perf_counter() - started) * 1000,
+                llm_calls=llm_calls,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                tool_calls=tool_trace,
+                sources_count=0,
+                pending_confirmations_count=len(pending_confirmations),
+                had_error=True,
+            )
             return {
                 "answer": "Une erreur interne est survenue lors de l'appel à l'assistant IA.",
                 "sources": [],
@@ -789,10 +820,28 @@ class CampusAgent:
 
         history.add_user(clean_message)
         history.add_assistant(final_text)
+        filtered_sources = _filter_cited_sources(final_text, collected_sources)
+
+        log_agent_run(
+            prompt_version=AGENT_PROMPT_VERSION,
+            user_role=ctx.role.value,
+            provider=provider_name,
+            model=model_name,
+            temperature=config.LLM_TEMPERATURE,
+            require_confirmation=self.require_confirmation,
+            latency_ms=(time.perf_counter() - started) * 1000,
+            llm_calls=llm_calls,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            tool_calls=tool_trace,
+            sources_count=len(filtered_sources),
+            pending_confirmations_count=len(pending_confirmations),
+            had_error=had_error,
+        )
 
         return {
             "answer": final_text,
-            "sources": _filter_cited_sources(final_text, collected_sources),
+            "sources": filtered_sources,
             "tool_calls": tool_trace,
             "pending_confirmations": pending_confirmations,
             "error": False,
