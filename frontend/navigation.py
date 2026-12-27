@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 import streamlit as st
 
-from frontend import chat, dashboard, posters, quiz
+from frontend import chat, dashboard, quiz
 from frontend.login import logout
 
 ROLE_LABELS = {
@@ -20,7 +20,6 @@ PAGES: list[tuple[str, str, str, Callable[[dict], None], frozenset[str]]] = [
     ("chat", "Assistant", ":material/chat:", chat.render, frozenset(ROLE_LABELS)),
     ("dashboard", "Tableau de bord", ":material/dashboard:", dashboard.render, frozenset(ROLE_LABELS)),
     ("quiz", "Quiz", ":material/quiz:", quiz.render, frozenset({"student", "teacher"})),
-    ("affiches", "Affiches", ":material/image:", posters.render, frozenset({"teacher", "scolarite"})),
 ]
 
 
