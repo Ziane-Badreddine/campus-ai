@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import logging
 import os
+import socket
 from typing import Any
+from urllib.parse import urlparse
 
 import config
 
@@ -30,6 +32,22 @@ def _resolve_uri(tracking_uri: str | None = None) -> str:
 
 def _resolve_experiment(experiment_name: str | None = None) -> str:
     return experiment_name or os.getenv("MLFLOW_EXPERIMENT_NAME") or config.MLFLOW_EXPERIMENT_NAME
+
+
+def _is_uri_reachable(uri: str, timeout: float = 0.3) -> bool:
+    """Fast fail for unreachable HTTP(S) MLflow servers to avoid UI hangs."""
+    parsed = urlparse(uri)
+    if parsed.scheme not in ("http", "https"):
+        return True
+    host = parsed.hostname
+    if not host:
+        return False
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
 
 
 def _import_mlflow():
@@ -107,9 +125,14 @@ def log_agent_run(
         "had_error": str(bool(had_error)),
     }
 
+    uri = _resolve_uri(tracking_uri)
+    if not _is_uri_reachable(uri):
+        logger.warning("MLflow server unreachable at %s; skipping agent run tracking.", uri)
+        return None
+
     try:
         mlflow = _import_mlflow()
-        mlflow.set_tracking_uri(_resolve_uri(tracking_uri))
+        mlflow.set_tracking_uri(uri)
         mlflow.set_experiment(_resolve_experiment(experiment_name))
         with mlflow.start_run(run_name=f"agent-{user_role}") as run:
             mlflow.log_params(params)
@@ -133,9 +156,14 @@ def log_evaluation_run(
     experiment_name: str | None = None,
 ) -> str | None:
     """Log an evaluation / benchmark run (with optional JSON report artifact)."""
+    uri = _resolve_uri(tracking_uri)
+    if not _is_uri_reachable(uri):
+        logger.warning("MLflow server unreachable at %s; skipping eval run '%s'.", uri, run_name)
+        return None
+
     try:
         mlflow = _import_mlflow()
-        mlflow.set_tracking_uri(_resolve_uri(tracking_uri))
+        mlflow.set_tracking_uri(uri)
         mlflow.set_experiment(_resolve_experiment(experiment_name))
         with mlflow.start_run(run_name=run_name) as run:
             mlflow.log_params(_sanitize_params(params))

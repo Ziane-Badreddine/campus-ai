@@ -848,4 +848,10 @@ def run_agent(
         require_confirmation=require_confirmation,
         confirm_sensitive_action=confirm_sensitive_action,
     )
-    return agent.run(user, message, conversation=conversation, session=session)
+    return agent.run(
+        user,
+        message,
+        conversation=conversation,
+        session=session,
+        on_token=on_token,
+    )
