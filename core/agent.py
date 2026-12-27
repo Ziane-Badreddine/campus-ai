@@ -24,6 +24,7 @@ from tools import (
     check_room_availability,
     delete_announcement,
     get_module_grades,
+    get_my_modules,
     get_student_grades,
     list_announcements,
     list_bookings,
@@ -198,7 +199,15 @@ class CampusAgent:
                         "(règlements, syllabus, calendrier, procédures)."
                     ),
                     {
-                        "query": {"type": "string", "description": "Question ou mots-clés de recherche."},
+                        "query": {
+                            "type": "string",
+                            "description": (
+                                "Mots-clés français complets et corrigés (sans mots parasites comme "
+                                "« donner », « intro », « c'est quoi » ; traduire les abréviations "
+                                "anglaises, ex. « ai generative » -> « intelligence artificielle générative », "
+                                "« programation » -> « algorithmique programmation Python »)."
+                            ),
+                        },
                         "category": {
                             "type": "string",
                             "enum": ["regulations", "courses", "calendar", "procedures"],
@@ -210,6 +219,29 @@ class CampusAgent:
                 ),
                 allowed_roles=all_roles,
                 handler=self._tool_search_docs,
+            ),
+            # ------------------------------------------------------ Modules / Courses
+            "get_my_modules": _ToolSpec(
+                schema=_tool_schema(
+                    "get_my_modules",
+                    (
+                        "Liste les cours / modules de l'utilisateur connecté "
+                        "(modules inscrits pour un étudiant, modules enseignés pour un enseignant, "
+                        "tous les modules ou ceux d'un étudiant précis pour la scolarité)."
+                    ),
+                    {
+                        "student_id": {
+                            "type": "integer",
+                            "description": "ID étudiant (réservé à la scolarité ; ignoré/refusé si autre étudiant).",
+                        },
+                    },
+                ),
+                allowed_roles=all_roles,
+                handler=lambda user, session, args, **_: get_my_modules(
+                    user,
+                    student_id=args.get("student_id"),
+                    session=session,
+                ),
             ),
             # ------------------------------------------------------ Grades (PRO-03)
             "get_my_grades": _ToolSpec(
@@ -804,4 +836,10 @@ def run_agent(
         require_confirmation=require_confirmation,
         confirm_sensitive_action=confirm_sensitive_action,
     )
-    return agent.run(user, message, conversation=conversation, session=session)
+    return agent.run(
+        user,
+        message,
+        conversation=conversation,
+        session=session,
+        on_token=on_token,
+    )
