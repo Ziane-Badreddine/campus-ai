@@ -68,5 +68,5 @@ def test_pages_by_role():
         return [page[0] for page in pages_for_role(role)]
 
     assert paths("student") == ["chat", "dashboard", "quiz"]
-    assert paths("teacher") == ["chat", "dashboard", "quiz", "affiches"]
-    assert paths("scolarite") == ["chat", "dashboard", "affiches"]
+    assert paths("teacher") == ["chat", "dashboard", "quiz"]
+    assert paths("scolarite") == ["chat", "dashboard"]

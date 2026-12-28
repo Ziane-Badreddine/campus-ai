@@ -64,12 +64,15 @@ def _render_pending_confirmations(
 
 def render(user: dict) -> None:
     st.title("Assistant")
+    st.caption("Campus AI · Université Horizon")
+    st.divider()
     messages = st.session_state.setdefault("messages", [])
     conversation = st.session_state.setdefault("conversation", ConversationManager())
     pending = st.session_state.setdefault("pending_confirmations", [])
 
     for message in messages:
-        with st.chat_message(message["role"]):
+        avatar = ":material/person:" if message["role"] == "user" else ":material/school:"
+        with st.chat_message(message["role"], avatar=avatar):
             st.markdown(message["content"])
             show_sources(message.get("sources", []))
 
@@ -79,11 +82,11 @@ def render(user: dict) -> None:
     if not prompt:
         return
 
-    with st.chat_message("user"):
+    with st.chat_message("user", avatar=":material/person:"):
         st.markdown(prompt)
     messages.append({"role": "user", "content": prompt})
 
-    with st.chat_message("assistant"):
+    with st.chat_message("assistant", avatar=":material/school:"):
         placeholder = st.empty()   # zone qu'on peut réécrire
         received = []
 

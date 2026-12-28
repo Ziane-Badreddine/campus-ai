@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 import streamlit as st
 
-from frontend import chat, dashboard, posters, quiz
+from frontend import chat, dashboard, quiz
 from frontend.login import logout
 
 ROLE_LABELS = {
@@ -20,7 +20,6 @@ PAGES: list[tuple[str, str, str, Callable[[dict], None], frozenset[str]]] = [
     ("chat", "Assistant", ":material/chat:", chat.render, frozenset(ROLE_LABELS)),
     ("dashboard", "Tableau de bord", ":material/dashboard:", dashboard.render, frozenset(ROLE_LABELS)),
     ("quiz", "Quiz", ":material/quiz:", quiz.render, frozenset({"student", "teacher"})),
-    ("affiches", "Affiches", ":material/image:", posters.render, frozenset({"teacher", "scolarite"})),
 ]
 
 
@@ -38,6 +37,13 @@ def build_pages(user: dict) -> list:
 
 def render_sidebar(user: dict) -> None:
     with st.sidebar:
-        st.markdown(f"**{user['full_name']}**")
-        st.caption(ROLE_LABELS[user["role"]])
-        st.button("Se déconnecter", icon=":material/logout:", on_click=logout, width="stretch")
+        with st.container(border=True):
+            st.markdown(f"**{user['full_name']}**")
+            st.caption(ROLE_LABELS[user["role"]])
+            st.divider()
+            st.button(
+                "Se déconnecter",
+                icon=":material/logout:",
+                on_click=logout,
+                width="stretch",
+            )
