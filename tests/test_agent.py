@@ -402,3 +402,102 @@ def test_filter_cited_sources_supports_fullwidth_brackets():
     filtered = _filter_cited_sources("D'après le règlement【1】.", sources)
     assert len(filtered) == 1
     assert filtered[0]["source"] == "a.md"
+
+
+def test_execute_confirmed_action_and_pending_deduplication(env):
+    from tools.certificates import list_certificates
+
+    # Doublon dans un même tour -> une seule confirmation en attente
+    dup_call = ToolCall(
+        id="d1",
+        name="update_certificate_status",
+        arguments={"request_id": 2, "new_status": "validee"},
+        raw_arguments='{"request_id": 2, "new_status": "validee"}',
+    )
+    dup_call_2 = ToolCall(
+        id="d2",
+        name="update_certificate_status",
+        arguments={"request_id": 2, "new_status": "validee"},
+        raw_arguments='{"request_id": 2, "new_status": "validee"}',
+    )
+    agent = CampusAgent(
+        llm_client=FakeToolLLM([LLMResponse(tool_calls=[dup_call, dup_call_2]), LLMResponse(content="Utilisez le bouton.")]),
+        rag_retrieve=lambda *_, **__: [],
+    )
+    res = agent.run(env["scolarite"], "Valide la demande 2", session=env["session"])
+    assert len(res["pending_confirmations"]) == 1
+
+    # Un étudiant ne peut pas exécuter une confirmation scolarité même en appelant la fonction directement
+    denied = agent.execute_confirmed_action(
+        env["amina"],
+        "update_certificate_status",
+        {"request_id": 2, "new_status": "validee"},
+        session=env["session"],
+    )
+    assert denied["ok"] is False
+    assert denied["error_type"] == "authorization"
+
+    # Après clic explicite de la scolarité -> exécuté directement en base sans relancer le LLM
+    ok = agent.execute_confirmed_action(
+        env["scolarite"],
+        "update_certificate_status",
+        {"request_id": 2, "new_status": "validee"},
+        session=env["session"],
+    )
+    assert ok["ok"] is True
+    assert ok["data"]["status"] == "validee"
+    certs = list_certificates(env["scolarite"], status="validee", session=env["session"])
+    assert any(c["id"] == 2 for c in certs["requests"])
+
+
+def test_preflight_skips_confirmation_when_already_validated_or_missing(env):
+    from tools.certificates import update_certificate_status
+
+    # Passe la demande n°2 à "validee"
+    update_certificate_status(env["scolarite"], 2, "validee", session=env["session"])
+
+    # Redemander de valider la n°2 -> rejeté avant toute carte de confirmation
+    agent = CampusAgent(
+        llm_client=FakeToolLLM(
+            [
+                LLMResponse(
+                    tool_calls=[
+                        ToolCall(
+                            id="p1",
+                            name="update_certificate_status",
+                            arguments={"request_id": 2, "new_status": "validee"},
+                            raw_arguments='{"request_id": 2, "new_status": "validee"}',
+                        )
+                    ]
+                ),
+                LLMResponse(content="Cette demande est déjà validée."),
+            ]
+        ),
+        rag_retrieve=lambda *_, **__: [],
+    )
+    res = agent.run(env["scolarite"], "Valide la demande 2", session=env["session"])
+    assert res["pending_confirmations"] == []
+    assert res["tool_calls"][0]["error_type"] == "validation"
+
+    # Demande inexistante -> rejeté avant toute carte de confirmation
+    agent_missing = CampusAgent(
+        llm_client=FakeToolLLM(
+            [
+                LLMResponse(
+                    tool_calls=[
+                        ToolCall(
+                            id="p2",
+                            name="update_certificate_status",
+                            arguments={"request_id": 9999, "new_status": "validee"},
+                            raw_arguments='{"request_id": 9999, "new_status": "validee"}',
+                        )
+                    ]
+                ),
+                LLMResponse(content="Demande introuvable."),
+            ]
+        ),
+        rag_retrieve=lambda *_, **__: [],
+    )
+    res_missing = agent_missing.run(env["scolarite"], "Valide la demande 9999", session=env["session"])
+    assert res_missing["pending_confirmations"] == []
+    assert res_missing["tool_calls"][0]["error_type"] == "validation"
