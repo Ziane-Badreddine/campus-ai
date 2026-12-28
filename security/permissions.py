@@ -74,6 +74,18 @@ def require_role(user: dict | User | None, allowed_roles: Iterable[Role]) -> Use
 
 # ---------------------------------------------------------------------- grades (PRO-03)
 
+def require_view_student_modules(user: dict | User | None, target_student_id: int) -> UserContext:
+    """Students can view only their own enrolled modules; scolarité can view any student's."""
+    ctx = extract_user_context(user)
+    if ctx.role == Role.SCOLARITE:
+        return ctx
+    if ctx.role == Role.STUDENT and ctx.id == target_student_id:
+        return ctx
+    raise AuthorizationError(
+        "Accès refusé : vous ne pouvez consulter que vos propres modules."
+    )
+
+
 def require_view_student_grades(user: dict | User | None, target_student_id: int) -> UserContext:
     """Students can view only their own grades; scolarité can view any student's grades."""
     ctx = extract_user_context(user)

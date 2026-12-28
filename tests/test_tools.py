@@ -19,6 +19,7 @@ from tools import (
     check_room_availability,
     delete_announcement,
     get_module_grades,
+    get_my_modules,
     get_student_grades,
     list_announcements,
     list_certificates,
@@ -305,3 +306,35 @@ def test_announcements_rules_and_moderation(env):
     # La scolarité peut supprimer la diffusion filière
     deleted = delete_announcement(env["scolarite"], broad["id"], session=s)
     assert deleted["deleted"] is True
+
+
+# ------------------------------------------------------------------ modules / courses
+
+def test_get_my_modules_respects_rbac(env):
+    s = env["session"]
+
+    # Étudiant : uniquement ses propres modules inscrits
+    student_mods = get_my_modules(env["amina"], session=s)
+    assert student_mods["scope"] == "enrolled"
+    assert student_mods["count"] == 4
+    assert {m["module_code"] for m in student_mods["modules"]} == {"INF101", "INF301", "INF401", "INF601"}
+
+    with pytest.raises(AuthorizationError):
+        get_my_modules(env["amina"], student_id=env["omar"]["id"], session=s)
+
+    # Enseignant : uniquement les modules qu'il enseigne
+    teacher_mods = get_my_modules(env["alaoui"], session=s)
+    assert teacher_mods["scope"] == "taught"
+    assert [m["module_code"] for m in teacher_mods["modules"]] == ["INF601"]
+
+    with pytest.raises(AuthorizationError):
+        get_my_modules(env["alaoui"], student_id=env["amina"]["id"], session=s)
+
+    # Scolarité : tous les modules ou ceux d'un étudiant précis
+    all_mods = get_my_modules(env["scolarite"], session=s)
+    assert all_mods["scope"] == "all"
+    assert all_mods["count"] == 4
+
+    amina_mods = get_my_modules(env["scolarite"], student_id=env["amina"]["id"], session=s)
+    assert amina_mods["scope"] == "enrolled"
+    assert amina_mods["count"] == 4

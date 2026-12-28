@@ -24,6 +24,7 @@ from tools import (
     check_room_availability,
     delete_announcement,
     get_module_grades,
+    get_my_modules,
     get_student_grades,
     list_announcements,
     list_bookings,
@@ -139,7 +140,8 @@ def _serialize_tool_message(output: dict[str, Any]) -> str:
 
 
 def _format_rag_source(index: int, passage: dict[str, Any]) -> dict[str, Any]:
-    excerpt = " ".join(str(passage.get("text", "")).split())
+    raw_text = re.sub(r"(?m)^\s*#{1,6}\s+", "", str(passage.get("text", "")))
+    excerpt = " ".join(raw_text.split())
     if len(excerpt) > 220:
         excerpt = excerpt[:219].rstrip() + "…"
     return {
@@ -197,7 +199,15 @@ class CampusAgent:
                         "(règlements, syllabus, calendrier, procédures)."
                     ),
                     {
-                        "query": {"type": "string", "description": "Question ou mots-clés de recherche."},
+                        "query": {
+                            "type": "string",
+                            "description": (
+                                "Mots-clés français complets et corrigés (sans mots parasites comme "
+                                "« donner », « intro », « c'est quoi » ; traduire les abréviations "
+                                "anglaises, ex. « ai generative » -> « intelligence artificielle générative », "
+                                "« programation » -> « algorithmique programmation Python »)."
+                            ),
+                        },
                         "category": {
                             "type": "string",
                             "enum": ["regulations", "courses", "calendar", "procedures"],
@@ -209,6 +219,29 @@ class CampusAgent:
                 ),
                 allowed_roles=all_roles,
                 handler=self._tool_search_docs,
+            ),
+            # ------------------------------------------------------ Modules / Courses
+            "get_my_modules": _ToolSpec(
+                schema=_tool_schema(
+                    "get_my_modules",
+                    (
+                        "Liste les cours / modules de l'utilisateur connecté "
+                        "(modules inscrits pour un étudiant, modules enseignés pour un enseignant, "
+                        "tous les modules ou ceux d'un étudiant précis pour la scolarité)."
+                    ),
+                    {
+                        "student_id": {
+                            "type": "integer",
+                            "description": "ID étudiant (réservé à la scolarité ; ignoré/refusé si autre étudiant).",
+                        },
+                    },
+                ),
+                allowed_roles=all_roles,
+                handler=lambda user, session, args, **_: get_my_modules(
+                    user,
+                    student_id=args.get("student_id"),
+                    session=session,
+                ),
             ),
             # ------------------------------------------------------ Grades (PRO-03)
             "get_my_grades": _ToolSpec(
@@ -974,8 +1007,12 @@ def execute_confirmed_action(
 
 
 def _filter_cited_sources(answer_text: str, all_sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Return cited ``[n]`` / ``【n】`` sources when present; otherwise return all retrieved sources."""
+    """Return cited ``[n]`` / ``【n】`` sources when present; return ``[]`` on refusal; otherwise all sources."""
     if not all_sources:
+        return []
+    from rag.qa import is_refusal
+
+    if is_refusal(answer_text or ""):
         return []
     cited: list[int] = []
     for match in re.finditer(r"(?:\[|【)(\d+)(?:\]|】)", answer_text or ""):
@@ -1006,4 +1043,10 @@ def run_agent(
         require_confirmation=require_confirmation,
         confirm_sensitive_action=confirm_sensitive_action,
     )
-    return agent.run(user, message, conversation=conversation, session=session)
+    return agent.run(
+        user,
+        message,
+        conversation=conversation,
+        session=session,
+        on_token=on_token,
+    )
