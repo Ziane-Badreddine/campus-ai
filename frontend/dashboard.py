@@ -74,6 +74,7 @@ def show_certificates(user: dict) -> None:
         except (ValueError, AuthorizationError) as error:
             st.error(str(error))
 
+    st.divider()
     st.subheader("Mes demandes")
     requests = list_certificates(user)["requests"]
     if not requests:
@@ -228,6 +229,7 @@ def show_rooms(user: dict) -> None:
         except (ValueError, AuthorizationError) as error:
             st.error(str(error))
 
+    st.divider()
     st.subheader("Mes réservations")
     bookings = list_bookings(user, mine_only=True)["bookings"]
     if not bookings:
@@ -367,18 +369,29 @@ def show_grade_entry(user: dict) -> None:
 
 def render(user: dict) -> None:
     st.title("Tableau de bord")
+    descriptions = {
+        "teacher": "Gestion des notes, des annonces et des salles.",
+        "scolarite": "Traitement des attestations, réservations et annonces.",
+        "student": "Notes, attestations et annonces.",
+    }
+    if description := descriptions.get(user["role"]):
+        st.caption(description)
+    st.divider()
     if user["role"] == "teacher":
         grades_tab, announcements_tab, rooms_tab = st.tabs(
             ["Notes de mes modules", "Annonces", "Salles"]
         )
         with grades_tab:
-            show_module_grades(user)
+            with st.container(border=True):
+                show_module_grades(user)
         with announcements_tab:
-            show_publish_form(user)
-            st.divider()
-            show_announcements(user)
+            with st.container(border=True):
+                show_publish_form(user)
+                st.divider()
+                show_announcements(user)
         with rooms_tab:
-            show_rooms(user)
+            with st.container(border=True):
+                show_rooms(user)
         return
     
     if user["role"] == "scolarite":
@@ -386,15 +399,19 @@ def render(user: dict) -> None:
             ["Attestations", "Réservations", "Annonces", "Notes"]
         )
         with certificates_tab:
-            show_certificate_reviews(user)
+            with st.container(border=True):
+                show_certificate_reviews(user)
         with bookings_tab:
-            show_booking_reviews(user)
+            with st.container(border=True):
+                show_booking_reviews(user)
         with announcements_tab:
-            show_publish_form(user)
-            st.divider()
-            show_moderation(user)
+            with st.container(border=True):
+                show_publish_form(user)
+                st.divider()
+                show_moderation(user)
         with grades_tab:
-            show_grade_entry(user)
+            with st.container(border=True):
+                show_grade_entry(user)
         return
     
     if user["role"] != "student":
@@ -405,8 +422,11 @@ def render(user: dict) -> None:
         ["Mes notes", "Mes attestations", "Annonces"]
     )
     with grades_tab:
-        show_grades(user)
+        with st.container(border=True):
+            show_grades(user)
     with certificates_tab:
-        show_certificates(user)
+        with st.container(border=True):
+            show_certificates(user)
     with announcements_tab:
-        show_announcements(user)
+        with st.container(border=True):
+            show_announcements(user)

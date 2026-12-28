@@ -10,13 +10,21 @@ from rag.ingestion import load_documents
 
 def render(user: dict) -> None:
     st.title("Quiz")
+    st.caption("Choisissez un cours et personnalisez votre quiz.")
+    st.divider()
 
     courses = {d.source: d.title for d in load_documents() if d.category == "courses"}
-    source = st.selectbox("Cours", list(courses), format_func=courses.get)
-    count = st.slider("Nombre de questions", 3, 10, 5)
-    topic = st.text_input("Thème (facultatif)")
+    with st.container(border=True):
+        course_column, options_column = st.columns([1.6, 1])
+        with course_column:
+            source = st.selectbox("Cours", list(courses), format_func=courses.get)
+        with options_column:
+            count = st.slider("Nombre de questions", 3, 10, 5)
+        topic = st.text_input("Thème (facultatif)")
 
-    if st.button("Générer le quiz", icon=":material/auto_awesome:"):
+        generate = st.button("Générer le quiz", icon=":material/auto_awesome:")
+
+    if generate:
         try:
             with st.spinner("Génération en cours..."):
                 st.session_state["quiz"] = generate_quiz(source, count, topic)

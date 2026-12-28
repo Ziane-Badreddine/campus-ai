@@ -28,19 +28,23 @@ def logout() -> None:
 def render_login() -> None:
     _, center, _ = st.columns([1, 2, 1])
     with center:
-        st.title(":material/school: Campus AI")
-        st.caption("Université Horizon")
-        with st.form("login"):
-            email = st.text_input("Identifiant (email)")
-            password = st.text_input("Mot de passe", type="password")
-            submitted = st.form_submit_button("Se connecter", width="stretch")
+        with st.container(border=True):
+            st.title(":material/school: Campus AI")
+            st.caption("Université Horizon")
+            st.divider()
+            with st.form("login"):
+                email = st.text_input("Identifiant (email)")
+                password = st.text_input("Mot de passe", type="password")
+                submitted = st.form_submit_button(
+                    "Se connecter", icon=":material/login:", width="stretch"
+                )
 
-        if submitted:
-            user = authenticate(email, password)
-            if user is None:
-                # Même message dans les deux cas : on ne révèle pas si le compte existe.
-                st.error("Identifiant ou mot de passe incorrect.")
-            else:
-                st.session_state.clear()
-                st.session_state[USER_KEY] = user["id"]
-                st.rerun()
+            if submitted:
+                user = authenticate(email, password)
+                if user is None:
+                    # Même message dans les deux cas : on ne révèle pas si le compte existe.
+                    st.error("Identifiant ou mot de passe incorrect.")
+                else:
+                    st.session_state.clear()
+                    st.session_state[USER_KEY] = user["id"]
+                    st.rerun()
