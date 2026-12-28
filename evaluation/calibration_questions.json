@@ -1,0 +1,70 @@
+{
+  "in_scope": [
+    {
+      "question": "Combien d'absences non justifiées avant d'être défaillant ?",
+      "expected_source": "regulations/assiduite_absences.md"
+    },
+    {
+      "question": "Quel est le délai pour obtenir une attestation de scolarité ?",
+      "expected_source": "procedures/procedure_attestation_scolarite.md"
+    },
+    {
+      "question": "Quand ont lieu les examens de rattrapage d'hiver ?",
+      "expected_source": "calendar/calendrier_examens_2027.md"
+    },
+    {
+      "question": "Qui peut réserver un amphi ?",
+      "expected_source": "procedures/procedure_reservation_salle.md"
+    },
+    {
+      "question": "Comment est calculée la note d'un module avec TP ?",
+      "expected_source": "regulations/regime_evaluation.md"
+    },
+    {
+      "question": "Quelle est la durée maximale des études de licence ?",
+      "expected_source": "regulations/reglement_etudes.md"
+    },
+    {
+      "question": "Quels sont les horaires du guichet de la scolarité ?",
+      "expected_source": "calendar/jours_feries_vacances_horaires.md"
+    },
+    {
+      "question": "Que se passe-t-il en cas de fraude à un examen ?",
+      "expected_source": "regulations/discipline_fraude.md"
+    },
+    {
+      "question": "Quel est le programme du cours de bases de données ?",
+      "expected_source": "courses/syllabus_inf301_bases_de_donnees.md"
+    },
+    {
+      "question": "Qui peut publier une annonce ?",
+      "expected_source": "procedures/procedure_publication_annonces.md"
+    },
+    {
+      "question": "Combien de temps ai-je pour contester une note ?",
+      "expected_source": "procedures/procedure_reclamation_notes.md"
+    },
+    {
+      "question": "Quels documents faut-il pour s'inscrire ?",
+      "expected_source": "procedures/procedure_inscription_reinscription.md"
+    }
+  ],
+  "out_of_scope": [
+    "Quelle est la capitale de l'Australie ?",
+    "Comment faire une tarte aux pommes ?",
+    "Qui a gagné la Coupe du monde de football en 2022 ?",
+    "Quel est le cours de l'action Tesla aujourd'hui ?",
+    "Explique-moi la théorie de la relativité.",
+    "Quelle est la météo prévue demain ?",
+    "Donne-moi une recette de tajine au poulet.",
+    "Comment réparer le moteur d'une voiture ?",
+    "Quel est le salaire moyen d'un médecin ?",
+    "Écris un poème sur la mer.",
+    "Quels sont les horaires de la cantine universitaire ?",
+    "Quel est le montant de la bourse d'études ?",
+    "Comment s'inscrire en master à l'Université Horizon ?",
+    "Quelle est la note de Mouad en bases de données ?",
+    "Quel est le numéro de téléphone du directeur de l'établissement ?",
+    "Quels sont les frais de logement en cité universitaire ?"
+  ]
+}
