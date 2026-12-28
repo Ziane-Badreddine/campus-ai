@@ -622,6 +622,148 @@ class CampusAgent:
             if role in spec.allowed_roles
         ]
 
+    def _preflight_sensitive_action(
+        self,
+        name: str,
+        arguments: dict[str, Any],
+        user: dict | User,
+        session: Session | None,
+    ) -> dict[str, Any] | None:
+        """Read-only validation before showing a Confirm/Cancel card.
+
+        Returns an error dict when the action cannot possibly succeed (already in
+        target state, invalid transition, missing record, out-of-range score, etc.),
+        or ``None`` when confirmation is genuinely meaningful.
+        """
+        from contextlib import nullcontext
+
+        from sqlalchemy import select
+
+        from database.connection import SessionLocal
+        from database.models import (
+            Announcement,
+            AnnouncementStatus,
+            CertificateRequest,
+            CertificateStatus,
+            Module,
+            RoomBooking,
+            RoomBookingStatus,
+        )
+        from security.permissions import require_delete_announcement
+        from tools.certificates import ALLOWED_TRANSITIONS
+
+        ctx_mgr = nullcontext(session) if session is not None else SessionLocal()
+        try:
+            with ctx_mgr as db:
+                if name == "update_certificate_status":
+                    req_id = int(arguments["request_id"])
+                    target = CertificateStatus(str(arguments["new_status"]).strip().lower())
+                    cert = db.get(CertificateRequest, req_id)
+                    if cert is None:
+                        return {
+                            "ok": False,
+                            "error": f"Demande d'attestation introuvable (id={req_id}).",
+                            "error_type": "validation",
+                        }
+                    if cert.status == target:
+                        return {
+                            "ok": False,
+                            "error": f"La demande d'attestation n°{req_id} est déjà au statut '{cert.status.value}'.",
+                            "error_type": "validation",
+                        }
+                    if target not in ALLOWED_TRANSITIONS.get(cert.status, set()):
+                        return {
+                            "ok": False,
+                            "error": (
+                                f"Transition invalide pour la demande n°{req_id} : "
+                                f"'{cert.status.value}' → '{target.value}'."
+                            ),
+                            "error_type": "validation",
+                        }
+                elif name == "review_booking":
+                    booking_id = int(arguments["booking_id"])
+                    decision = str(arguments["decision"]).strip().lower()
+                    if decision not in ("confirmee", "confirm", "refusee", "refuse"):
+                        return {
+                            "ok": False,
+                            "error": "Décision invalide : utilisez 'confirmee' ou 'refusee'.",
+                            "error_type": "validation",
+                        }
+                    booking = db.get(RoomBooking, booking_id)
+                    if booking is None:
+                        return {
+                            "ok": False,
+                            "error": f"Réservation introuvable (id={booking_id}).",
+                            "error_type": "validation",
+                        }
+                    if booking.status != RoomBookingStatus.EN_ATTENTE:
+                        return {
+                            "ok": False,
+                            "error": (
+                                f"La réservation n°{booking_id} a déjà été traitée "
+                                f"(statut actuel : '{booking.status.value}')."
+                            ),
+                            "error_type": "validation",
+                        }
+                elif name == "delete_announcement":
+                    ann_id = int(arguments["announcement_id"])
+                    ann = db.get(Announcement, ann_id)
+                    if ann is None:
+                        return {
+                            "ok": False,
+                            "error": f"Annonce introuvable (id={ann_id}).",
+                            "error_type": "validation",
+                        }
+                    require_delete_announcement(user, ann.author_id, ann.audience_type)
+                elif name == "moderate_announcement":
+                    ann_id = int(arguments["announcement_id"])
+                    target = AnnouncementStatus(str(arguments["new_status"]).strip().lower())
+                    ann = db.get(Announcement, ann_id)
+                    if ann is None:
+                        return {
+                            "ok": False,
+                            "error": f"Annonce introuvable (id={ann_id}).",
+                            "error_type": "validation",
+                        }
+                    if ann.status == target:
+                        return {
+                            "ok": False,
+                            "error": f"L'annonce n°{ann_id} est déjà au statut '{ann.status.value}'.",
+                            "error_type": "validation",
+                        }
+                elif name == "update_grade":
+                    student_id = int(arguments["student_id"])
+                    code = str(arguments["module_code"]).strip().upper()
+                    student = db.get(User, student_id)
+                    if student is None or student.role != Role.STUDENT:
+                        return {
+                            "ok": False,
+                            "error": f"Étudiant introuvable (id={student_id}).",
+                            "error_type": "validation",
+                        }
+                    if db.scalar(select(Module).where(Module.code == code)) is None:
+                        return {
+                            "ok": False,
+                            "error": f"Module introuvable : {code}.",
+                            "error_type": "validation",
+                        }
+                    for field_name in ("cc_score", "tp_score", "exam_score"):
+                        val = arguments.get(field_name)
+                        if val is not None and not (0.0 <= float(val) <= 20.0):
+                            return {
+                                "ok": False,
+                                "error": f"La note '{field_name}' doit être comprise entre 0 et 20.",
+                                "error_type": "validation",
+                            }
+        except AuthorizationError as exc:
+            return {"ok": False, "error": str(exc), "error_type": "authorization"}
+        except (ValueError, KeyError, TypeError) as exc:
+            return {"ok": False, "error": str(exc), "error_type": "validation"}
+        except Exception:
+            logger.exception("Preflight check failed for sensitive action '%s'", name)
+            return None
+        return None
+
     def _dispatch_tool(
         self,
         name: str,
@@ -645,15 +787,25 @@ class CampusAgent:
             }
 
         if name in SENSITIVE_WRITE_TOOLS and self.require_confirmation:
+            preflight_error = self._preflight_sensitive_action(name, arguments, user, session)
+            if preflight_error is not None:
+                return preflight_error
             if self.confirm_sensitive_action is None:
-                pending_confirmations.append(
-                    {"tool_call_id": tool_call_id, "name": name, "arguments": arguments}
-                )
+                dedupe_key = (name, json.dumps(arguments, sort_keys=True, ensure_ascii=False))
+                existing_keys = {
+                    (p["name"], json.dumps(p["arguments"], sort_keys=True, ensure_ascii=False))
+                    for p in pending_confirmations
+                }
+                if dedupe_key not in existing_keys:
+                    pending_confirmations.append(
+                        {"tool_call_id": tool_call_id, "name": name, "arguments": arguments}
+                    )
                 return {
                     "ok": False,
                     "error": (
-                        "Confirmation humaine explicite requise avant d'exécuter "
-                        f"l'action sensible '{name}'."
+                        "Confirmation humaine requise via les boutons Confirmer / Annuler de "
+                        f"l'interface pour exécuter l'action sensible '{name}'. "
+                        "Ne demande pas à l'utilisateur de taper « Oui » dans le chat."
                     ),
                     "error_type": "confirmation_required",
                 }
@@ -797,6 +949,61 @@ class CampusAgent:
             "pending_confirmations": pending_confirmations,
             "error": False,
         }
+
+
+    def execute_confirmed_action(
+        self,
+        user: dict | User,
+        tool_name: str,
+        arguments: dict[str, Any],
+        *,
+        session: Session | None = None,
+    ) -> dict[str, Any]:
+        """Execute a previously blocked sensitive action after explicit UI confirmation.
+
+        Re-checks role and backend permissions before touching the database.
+        """
+        spec = self._registry.get(tool_name)
+        if spec is None:
+            return {"ok": False, "error": f"Outil inconnu : {tool_name}.", "error_type": "validation"}
+        if tool_name not in SENSITIVE_WRITE_TOOLS:
+            return {
+                "ok": False,
+                "error": f"L'action '{tool_name}' ne relève pas de la file de confirmation.",
+                "error_type": "validation",
+            }
+        ctx = extract_user_context(user)
+        if ctx.role not in spec.allowed_roles:
+            return {
+                "ok": False,
+                "error": f"Accès refusé : le rôle '{ctx.role.value}' n'est pas autorisé pour cette action.",
+                "error_type": "authorization",
+            }
+        try:
+            data = spec.handler(user, session, arguments, sources_accumulator=[])
+            return {"ok": True, "data": data}
+        except AuthorizationError as exc:
+            return {"ok": False, "error": str(exc), "error_type": "authorization"}
+        except (ValueError, KeyError, TypeError) as exc:
+            return {"ok": False, "error": str(exc), "error_type": "validation"}
+        except Exception:
+            logger.exception("Internal error while executing confirmed action '%s'", tool_name)
+            return {
+                "ok": False,
+                "error": "Erreur interne lors de l'exécution de l'action confirmée.",
+                "error_type": "internal",
+            }
+
+
+def execute_confirmed_action(
+    user: dict | User,
+    tool_name: str,
+    arguments: dict[str, Any],
+    *,
+    session: Session | None = None,
+) -> dict[str, Any]:
+    """Convenience helper for Streamlit confirmation buttons."""
+    return CampusAgent().execute_confirmed_action(user, tool_name, arguments, session=session)
 
 
 def _filter_cited_sources(answer_text: str, all_sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
