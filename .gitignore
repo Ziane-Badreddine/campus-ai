@@ -7,3 +7,5 @@ __pycache__/
 mlruns/
 faiss_index/
 .DS_Store
+/mlartifacts
+/rapport_campus_ai.tex
